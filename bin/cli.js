@@ -7,50 +7,8 @@
 import { parseGoogleForm } from '../src/parser.js';
 import { generateBatchDataset, datasetToCsv } from '../src/generator.js';
 import { dispatchBatch } from '../src/dispatcher.js';
+import { SAMPLE_MOCK_SCHEMA } from '../src/sample-schema.js';
 import fs from 'node:fs';
-
-const SAMPLE_MOCK_QUESTIONS = [
-  {
-    id: 101,
-    entryId: 'entry.101001',
-    title: 'Giới tính của bạn',
-    type: 'RADIO',
-    isRequired: true,
-    options: ['Nam', 'Nữ']
-  },
-  {
-    id: 102,
-    entryId: 'entry.101002',
-    title: 'Độ tuổi của bạn',
-    type: 'RADIO',
-    isRequired: true,
-    options: ['Dưới 22 tuổi', 'Từ 22 - 30 tuổi', 'Trên 30 tuổi']
-  },
-  {
-    id: 103,
-    entryId: 'entry.201001',
-    title: 'HL1: Giao diện và tốc độ phản hồi nhanh',
-    type: 'SCALE_LIKERT',
-    isRequired: true,
-    options: ['1', '2', '3', '4', '5']
-  },
-  {
-    id: 104,
-    entryId: 'entry.201002',
-    title: 'HL2: Nhân viên hỗ trợ giải đáp thỏa đáng',
-    type: 'SCALE_LIKERT',
-    isRequired: true,
-    options: ['1', '2', '3', '4', '5']
-  },
-  {
-    id: 105,
-    entryId: 'entry.301001',
-    title: 'Ý kiến góp ý khác',
-    type: 'PARAGRAPH',
-    isRequired: false,
-    options: []
-  }
-];
 
 function printBanner() {
   console.log(`
@@ -111,14 +69,7 @@ async function main() {
 
   if (isSample || (rawUrl && (rawUrl.includes('<') || rawUrl.includes('sample')))) {
     console.log('💡 Đang chạy ở chế độ MẪU THỬ NGHIỆM TÍCH HỢP SẴN (--sample)...');
-    formMeta = {
-      title: 'Khảo sát Nghiên cứu Hành vi Khách hàng (Đề tài Mẫu)',
-      questionCount: SAMPLE_MOCK_QUESTIONS.length,
-      requiresLogin: false,
-      formAction: 'https://docs.google.com/forms/d/e/SAMPLE_MOCK_ACTION/formResponse',
-      fbzx: '-8492019482019482',
-      questions: SAMPLE_MOCK_QUESTIONS
-    };
+    formMeta = { ...SAMPLE_MOCK_SCHEMA };
   } else {
     if (!rawUrl) {
       console.error('❌ Lỗi: Bạn chưa cung cấp --url hoặc --sample.');

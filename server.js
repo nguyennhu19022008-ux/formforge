@@ -13,6 +13,7 @@ import { generateBatchDataset, datasetToCsv, parseCsvToDataset } from './src/gen
 import { submitSingleResponse, dispatchBatch } from './src/dispatcher.js';
 import { GOOGLE_APPS_SCRIPT_CODE } from './src/sheets-companion.js';
 import { auditFullDataset } from './src/auditor.js';
+import { SAMPLE_MOCK_SCHEMA } from './src/sample-schema.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,92 +27,6 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png'
-};
-
-const SAMPLE_MOCK_SCHEMA = {
-  success: true,
-  url: 'https://docs.google.com/forms/d/e/1FAIpQLScMockFormSample2026/viewform',
-  formId: '1FAIpQLScMockFormSample2026',
-  formAction: 'https://docs.google.com/forms/d/e/1FAIpQLScMockFormSample2026/formResponse',
-  title: 'Khảo sát Nghiên cứu Hành vi Khách hàng & Chất lượng Dịch vụ (Đề tài Mẫu)',
-  description: 'Đề tài nghiên cứu định lượng khảo sát mức độ hài lòng và lòng trung thành thương hiệu',
-  fbzx: '-8492019482019482',
-  requiresLogin: false,
-  pageCount: 2,
-  pageHistory: '0,1',
-  sections: [
-    { index: 0, title: 'Phần 1: Thông tin nhân khẩu học', questionCount: 2 },
-    { index: 1, title: 'Phần 2: Khảo sát mức độ hài lòng', questionCount: 4 }
-  ],
-  questionCount: 6,
-  questions: [
-    {
-      id: 101,
-      entryId: 'entry.101001',
-      rawEntryId: '101001',
-      title: 'Giới tính của bạn',
-      type: 'RADIO',
-      sectionIndex: 0,
-      sectionTitle: 'Phần 1: Thông tin nhân khẩu học',
-      isRequired: true,
-      options: ['Nam', 'Nữ']
-    },
-    {
-      id: 102,
-      entryId: 'entry.101002',
-      rawEntryId: '101002',
-      title: 'Độ tuổi của bạn',
-      type: 'RADIO',
-      sectionIndex: 0,
-      sectionTitle: 'Phần 1: Thông tin nhân khẩu học',
-      isRequired: true,
-      options: ['Dưới 22 tuổi', 'Từ 22 - 30 tuổi', 'Trên 30 tuổi']
-    },
-    {
-      id: 103,
-      entryId: 'entry.201001',
-      rawEntryId: '201001',
-      title: 'HL1: Tôi cảm thấy giao diện và tốc độ phản hồi rất nhanh chóng',
-      type: 'SCALE_LIKERT',
-      sectionIndex: 1,
-      sectionTitle: 'Phần 2: Khảo sát mức độ hài lòng',
-      isRequired: true,
-      options: ['1', '2', '3', '4', '5']
-    },
-    {
-      id: 104,
-      entryId: 'entry.201002',
-      rawEntryId: '201002',
-      title: 'HL2: Nhân viên hỗ trợ giải đáp nhiệt tình và thỏa đáng',
-      type: 'SCALE_LIKERT',
-      sectionIndex: 1,
-      sectionTitle: 'Phần 2: Khảo sát mức độ hài lòng',
-      isRequired: true,
-      options: ['1', '2', '3', '4', '5']
-    },
-    {
-      id: 105,
-      entryId: 'entry.201003',
-      rawEntryId: '201003',
-      title: 'TT1: Tôi sẵn sàng tiếp tục sử dụng dịch vụ trong tương lai',
-      type: 'SCALE_LIKERT',
-      sectionIndex: 1,
-      sectionTitle: 'Phần 2: Khảo sát mức độ hài lòng',
-      isRequired: true,
-      options: ['1', '2', '3', '4', '5']
-    },
-    {
-      id: 106,
-      entryId: 'entry.301001',
-      rawEntryId: '301001',
-      title: 'Ý kiến đóng góp khác để chúng tôi cải thiện dịch vụ',
-      type: 'PARAGRAPH',
-      sectionIndex: 1,
-      sectionTitle: 'Phần 2: Khảo sát mức độ hài lòng',
-      isRequired: false,
-      options: []
-    }
-  ]
 };
 
 function sendJson(res, statusCode, data) {
@@ -229,6 +144,24 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/api/dispatch-batch' && req.method === 'POST') {
         const body = await parseJsonBody(req);
         const { formAction, batch = [], fbzx, options = {}, pageHistory } = body;
+        if (formAction && formAction.includes('MockFormSample2026')) {
+          const results = batch.map((_, idx) => ({
+            index: idx + 1,
+            total: batch.length,
+            success: true,
+            status: 200,
+            statusText: 'OK (Mock Simulated)',
+            latencyMs: 120,
+            timestamp: new Date().toISOString()
+          }));
+          return sendJson(res, 200, {
+            success: true,
+            total: batch.length,
+            successCount: batch.length,
+            failureCount: 0,
+            results
+          });
+        }
         if (pageHistory && !options.pageHistory) {
           options.pageHistory = pageHistory;
         }
@@ -261,10 +194,11 @@ const server = http.createServer(async (req, res) => {
   }
 
   // STATIC FILE SERVING
-  let safePath = pathname === '/' ? '/index.html' : pathname;
-  const filePath = path.join(PUBLIC_DIR, safePath);
+  const safePath = pathname === '/' ? '/index.html' : pathname;
+  const resolvedPublic = path.resolve(PUBLIC_DIR);
+  const filePath = path.resolve(resolvedPublic, '.' + safePath);
 
-  if (!filePath.startsWith(PUBLIC_DIR)) {
+  if (filePath !== resolvedPublic && !filePath.startsWith(resolvedPublic + path.sep)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     return res.end('403 Forbidden');
   }
@@ -286,12 +220,17 @@ const server = http.createServer(async (req, res) => {
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
 
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', () => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      }
+      res.end('Internal Server Error');
+    });
     res.writeHead(200, {
       'Content-Type': contentType,
       'Cache-Control': 'no-cache'
     });
-
-    const stream = fs.createReadStream(filePath);
     stream.pipe(res);
   });
 });

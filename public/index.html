@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icon.png" />
   <title>FORMFORGE /// Google Form Automation & QA Engine</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20261207" />
 </head>
 <body>
 
@@ -102,7 +102,7 @@
                 Để bot có thể gửi phản hồi tự động qua giao thức HTTP POST, Google Form cần ở trạng thái <strong>Công khai (Public)</strong>:
                 <ul style="margin: 0.5rem 0 0.5rem 1.5rem;">
                   <li>Mở Google Form ở chế độ chỉnh sửa (link đuôi <code>/edit</code>).</li>
-                  <li>Chuyển sang tab <strong>Cài đặt (Settings)</strong> $\rightarrow$ mục <strong>Câu trả lời (Responses)</strong>.</li>
+                  <li>Chuyển sang tab <strong>Cài đặt (Settings)</strong> → mục <strong>Câu trả lời (Responses)</strong>.</li>
                   <li><strong>TẮT</strong> nút <em>"Giới hạn ở 1 câu trả lời"</em> (Limit to 1 response) và <strong>TẮT</strong> <em>"Thu thập địa chỉ email"</em>.</li>
                 </ul>
                 <div class="guide-callout">
@@ -130,9 +130,9 @@
               <div class="step-body">
                 Ở <strong>Tab 2</strong>, tất cả chức năng cấu hình và nộp phiếu đã được tích hợp làm một:
                 <ul style="margin: 0.5rem 0 0.5rem 1.5rem;">
-                  <li><strong>Số lượng & Mô hình toán</strong>: Đặt số lượng phiếu, chọn mô hình Hiệp phương sai Đa nhân tố để đảm bảo Cronbach's Alpha $> 0.75$.</li>
+                  <li><strong>Số lượng & Mô hình toán</strong>: Đặt số lượng phiếu, chọn mô hình Hiệp phương sai Đa nhân tố để đảm bảo Cronbach's Alpha &gt; 0.75.</li>
                   <li><strong>Nhịp phát (Pacing)</strong>: Chọn <em>"Rải rác người thật" (1s - 3s)</em> hoặc <em>"Tốc độ cao" (~150ms)</em>.</li>
-                  <li><strong>Nhân tố & Đảo ngược</strong>: Gán câu hỏi vào F1, F2, Y và bật tính năng đảo ngược điểm cho câu hỏi phủ định ($6 - Score$).</li>
+                  <li><strong>Nhân tố & Đảo ngược</strong>: Gán câu hỏi vào F1, F2, Y và bật tính năng đảo ngược điểm cho câu hỏi phủ định (<code>6 - Score</code>).</li>
                 </ul>
                 Nhấn <strong>"Bắt đầu Nộp phiếu"</strong> và theo dõi thanh tiến độ cùng log terminal thời gian thực ngay trên cùng màn hình.
               </div>
@@ -259,13 +259,13 @@
               <!-- Cột 1: Số lượng mẫu -->
               <div>
                 <label class="stat-label">Số lượng phiếu (Count)</label>
-                <input type="number" id="cfg-count" class="text-input" value="50" min="1" max="5000" style="width: 100%; margin-top: 0.4rem;" oninput="updateEtcEstimate()" />
+                <input type="number" id="cfg-count" class="text-input" value="50" min="1" max="5000" style="width: 100%; margin-top: 0.4rem;" oninput="updateEtcEstimate(); markDatasetDirty();" />
               </div>
 
               <!-- Cột 2: Mô hình thống kê -->
               <div>
                 <label class="stat-label">Mô hình toán thống kê</label>
-                <select id="cfg-mode" class="text-input" style="width: 100%; margin-top: 0.4rem;">
+                <select id="cfg-mode" class="text-input" style="width: 100%; margin-top: 0.4rem;" onchange="markDatasetDirty()">
                   <option value="covariance">Hiệp phương sai Đa nhân tố (Alpha > 0.75)</option>
                   <option value="random">Trọng số ngẫu nhiên (Weighted Random)</option>
                 </select>
@@ -314,7 +314,7 @@
                 </button>
               </div>
               <div style="font-size: 0.82rem; color: var(--text-muted);">
-                Tự động tối ưu Cronbach's Alpha $\ge 0.75$ & kiểm soát Straight-lining
+                Tự động tối ưu Cronbach's Alpha ≥ 0.75 &amp; kiểm soát Straight-lining
               </div>
             </div>
           </div>
@@ -546,6 +546,6 @@ all: 10, 15, 30, 30, 15</pre>
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=20261207"></script>
 </body>
 </html>

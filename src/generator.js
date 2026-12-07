@@ -124,30 +124,37 @@ export function generateSingleResponse(questions, config = {}) {
         }
         break;
 
-      case 'SCALE_LIKERT':
-        if (mode === 'covariance') {
+      case 'SCALE_LIKERT': {
+        const numericOpts = (q.options || []).map(o => Number(o)).filter(n => !Number.isNaN(n));
+        const minScale = numericOpts.length > 0 ? Math.min(...numericOpts) : 1;
+        const maxScale = numericOpts.length > 0 ? Math.max(...numericOpts) : 5;
+
+        if (mode === 'covariance' && maxScale > minScale) {
           // Identify construct
           const cName = entryToConstruct[entryKey] || '_general';
           const factorVal = factorScores[cName] !== undefined ? factorScores[cName] : factorScores._general;
 
-          // Latent model: Score = Base (3.8) + FactorLoading (0.75) * F + Error (0.35)
-          const factorLoading = 0.72 + (Math.random() * 0.15); // Outer loading between 0.72 and 0.87
-          const rawScore = 3.85 + (factorLoading * factorVal) + randomGaussian(0, 0.38);
+          // Scale latent model proportionally to any Likert range (e.g., 1-5, 1-7, 0-10)
+          const scaleSpan = (maxScale - minScale) / 4;
+          const baseMean = minScale + (maxScale - minScale) * 0.7125;
+          const factorLoading = (0.72 + (Math.random() * 0.15)) * scaleSpan;
+          const rawScore = baseMean + (factorLoading * factorVal) + randomGaussian(0, 0.38 * scaleSpan);
 
           let score = Math.round(rawScore);
-          score = Math.max(1, Math.min(5, score));
+          score = Math.max(minScale, Math.min(maxScale, score));
 
-          // Reverse coding if flagged: Score_new = 6 - Score
+          // Reverse coding if flagged: Score_new = maxScale + minScale - Score
           if (isReverse) {
-            score = 6 - score;
+            score = maxScale + minScale - score;
           }
 
           chosenVal = String(score);
         } else {
-          const defaultLikertWeights = [5, 10, 25, 35, 25];
+          const defaultLikertWeights = q.options && q.options.length === 5 ? [5, 10, 25, 35, 25] : null;
           chosenVal = pickWeighted(q.options, customWeight || defaultLikertWeights);
         }
         break;
+      }
 
       case 'SHORT_TEXT':
         chosenVal = `Khảo sát số ${Math.floor(1000 + Math.random() * 9000)}`;
@@ -156,6 +163,20 @@ export function generateSingleResponse(questions, config = {}) {
       case 'PARAGRAPH':
         chosenVal = SAMPLE_FEEDBACK_TEXTS[Math.floor(Math.random() * SAMPLE_FEEDBACK_TEXTS.length)];
         break;
+
+      case 'DATE': {
+        const day = String(1 + Math.floor(Math.random() * 28)).padStart(2, '0');
+        const month = String(1 + Math.floor(Math.random() * 12)).padStart(2, '0');
+        chosenVal = `2026-${month}-${day}`;
+        break;
+      }
+
+      case 'TIME': {
+        const hour = String(8 + Math.floor(Math.random() * 12)).padStart(2, '0');
+        const minute = String(Math.floor(Math.random() * 60)).padStart(2, '0');
+        chosenVal = `${hour}:${minute}`;
+        break;
+      }
 
       default:
         chosenVal = q.options && q.options.length > 0 ? q.options[0] : 'N/A';
@@ -219,7 +240,7 @@ export function parseCsvToDataset(csvString, questions = []) {
     throw new Error('File CSV phải chứa ít nhất 1 dòng tiêu đề và 1 dòng dữ liệu.');
   }
 
-  // Parse CSV header
+  // Parse RFC 4180 CSV row
   const parseRow = line => {
     const result = [];
     let insideQuote = false;
@@ -228,15 +249,20 @@ export function parseCsvToDataset(csvString, questions = []) {
     for (let i = 0; i < line.length; i++) {
       const char = line[i];
       if (char === '"') {
-        insideQuote = !insideQuote;
+        if (insideQuote && line[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          insideQuote = !insideQuote;
+        }
       } else if (char === ',' && !insideQuote) {
-        result.push(current.trim().replace(/^"|"$/g, '').replace(/""/g, '"'));
+        result.push(current.trim());
         current = '';
       } else {
         current += char;
       }
     }
-    result.push(current.trim().replace(/^"|"$/g, '').replace(/""/g, '"'));
+    result.push(current.trim());
     return result;
   };
 
@@ -264,7 +290,20 @@ export function parseCsvToDataset(csvString, questions = []) {
 
       const q = headerToQuestion[hIdx];
       if (q) {
-        payload[q.entryId] = val;
+        if (q.type === 'CHECKBOX' && val) {
+          // Reconstruct checkbox array by matching known options first, fallback to comma split
+          if (Array.isArray(q.options) && q.options.length > 0) {
+            const matchedOpts = q.options.filter(opt => {
+              const escaped = opt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              return new RegExp(`(^|,\\s*)${escaped}(\\s*,|$)`).test(val);
+            });
+            payload[q.entryId] = matchedOpts.length > 0 ? matchedOpts : val.split(/,\s*/).map(s => s.trim()).filter(Boolean);
+          } else {
+            payload[q.entryId] = val.split(/,\s*/).map(s => s.trim()).filter(Boolean);
+          }
+        } else {
+          payload[q.entryId] = val;
+        }
       }
     });
 

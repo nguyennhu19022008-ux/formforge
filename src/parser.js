@@ -3,6 +3,58 @@
  * Extracts form metadata, entry IDs, question items, options, and tokens.
  */
 
+/**
+ * Extract balanced JSON array starting right after `var FB_PUBLIC_LOAD_DATA_ = `
+ */
+function extractFbPublicLoadData(html) {
+  const scriptMarker = 'var FB_PUBLIC_LOAD_DATA_ = ';
+  const startIdx = html.indexOf(scriptMarker);
+  if (startIdx === -1) return null;
+
+  const afterMarker = html.slice(startIdx + scriptMarker.length).trimStart();
+  if (!afterMarker.startsWith('[')) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let endPos = -1;
+
+  for (let i = 0; i < afterMarker.length; i++) {
+    const ch = afterMarker[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\' && inString) {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (!inString) {
+      if (ch === '[') depth++;
+      else if (ch === ']') {
+        depth--;
+        if (depth === 0) {
+          endPos = i + 1;
+          break;
+        }
+      }
+    }
+  }
+
+  if (endPos === -1) return null;
+  const jsonStr = afterMarker.slice(0, endPos);
+  try {
+    return JSON.parse(jsonStr);
+  } catch (err) {
+    console.warn('Lỗi parse FB_PUBLIC_LOAD_DATA_:', err.message);
+    return null;
+  }
+}
+
 export async function parseGoogleForm(rawUrl) {
   let url = rawUrl.trim();
 
@@ -66,28 +118,8 @@ export async function parseGoogleForm(rawUrl) {
     description = descMatch[1].trim();
   }
 
-  // Extract FB_PUBLIC_LOAD_DATA_
-  let rawData = null;
-  const scriptMarker = 'var FB_PUBLIC_LOAD_DATA_ = ';
-  const startIdx = html.indexOf(scriptMarker);
-
-  if (startIdx !== -1) {
-    const afterMarker = html.slice(startIdx + scriptMarker.length);
-    const endIdx = afterMarker.indexOf(';</script>');
-    if (endIdx !== -1) {
-      const jsonStr = afterMarker.slice(0, endIdx).trim();
-      try {
-        rawData = JSON.parse(jsonStr);
-      } catch (e) {
-        // Fallback eval attempt if JSON.parse fails due to loose quotes
-        try {
-          rawData = new Function(`return ${jsonStr}`)();
-        } catch (err) {
-          console.warn('Lỗi parse FB_PUBLIC_LOAD_DATA_:', err.message);
-        }
-      }
-    }
-  }
+  // Extract FB_PUBLIC_LOAD_DATA_ safely via balanced JSON scan
+  const rawData = extractFbPublicLoadData(html);
 
   const questions = [];
   let formAction = `https://docs.google.com/forms/d/e/${formId}/formResponse`;
@@ -214,14 +246,20 @@ export async function parseGoogleForm(rawUrl) {
         case 5:
           questionType = 'SCALE_LIKERT';
           if (Array.isArray(firstMeta[3])) {
-            const min = firstMeta[3][0] || 1;
-            const max = firstMeta[3][1] || 5;
+            const min = firstMeta[3][0] !== undefined ? firstMeta[3][0] : 1;
+            const max = firstMeta[3][1] !== undefined ? firstMeta[3][1] : 5;
             for (let i = min; i <= max; i++) {
               options.push(String(i));
             }
           } else {
             options = ['1', '2', '3', '4', '5'];
           }
+          break;
+        case 9:
+          questionType = 'DATE';
+          break;
+        case 10:
+          questionType = 'TIME';
           break;
         default:
           questionType = `OTHER_${typeCode}`;

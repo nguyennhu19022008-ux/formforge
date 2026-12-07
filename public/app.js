@@ -10,12 +10,36 @@ const state = {
     batch: [],
     matrix: []
   },
+  datasetDirty: false,
+  datasetFromCsv: false,
   customWeights: {},
   constructs: {},    // e.g. { "F1 - Nhân tố 1": ["entry.101"], "Y - Kết quả": ["entry.102"] }
   reverseItems: [],  // list of entryIds
   isDispatching: false,
   gasCode: ''
 };
+
+function markDatasetDirty() {
+  state.datasetDirty = true;
+  state.datasetFromCsv = false;
+}
+
+function resetFormDerivedState() {
+  state.customWeights = {};
+  state.constructs = {};
+  state.reverseItems = [];
+  state.dataset = { batch: [], matrix: [] };
+  state.datasetDirty = false;
+  state.datasetFromCsv = false;
+
+  const thead = document.getElementById('export-thead');
+  const tbody = document.getElementById('export-tbody');
+  if (thead) thead.innerHTML = '<tr><th>#</th><th>Dữ liệu mẫu</th></tr>';
+  if (tbody) tbody.innerHTML = '<tr><td colspan="2" style="text-align: center; color: var(--text-muted); padding: 3rem;">Chưa có dữ liệu. Vui lòng bấm sinh ma trận ở Tab 2 hoặc nhập file CSV.</td></tr>';
+
+  const auditContainer = document.getElementById('audit-metrics-container');
+  if (auditContainer) auditContainer.style.display = 'none';
+}
 
 // ==========================================
 // 1. TAB SWITCHING
@@ -43,12 +67,14 @@ async function loadSampleFormAndInspect() {
     const res = await fetch('/api/sample-form');
     const data = await res.json();
     if (data.success && data.formMeta) {
+      resetFormDerivedState();
       state.formMeta = data.formMeta;
       document.getElementById('form-url-input').value = data.formMeta.url;
 
       renderSchemaResults(state.formMeta);
       autoGroupConstructs();
       renderWeightsEditor(state.formMeta);
+      saveToStorage();
       document.getElementById('schema-results').style.display = 'block';
 
       switchTab('tab-schema');
@@ -80,26 +106,19 @@ async function handleParseSchema() {
   parseBtn.disabled = true;
 
   try {
-    let formMeta;
-    const isClientStandalone = Boolean(window.Capacitor || !window.location.origin.includes(':3000'));
+    const res = await fetch('/api/parse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: rawUrl })
+    });
 
-    if (window.FormForgeEngine && isClientStandalone) {
-      formMeta = await window.FormForgeEngine.parseGoogleForm(rawUrl);
-    } else {
-      const res = await fetch('/api/parse', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: rawUrl })
-      });
-
-      const data = await res.json();
-      if (!data.success) {
-        throw new Error(data.error || 'Lỗi bóc tách biểu mẫu.');
-      }
-      formMeta = data.formMeta;
+    const data = await res.json();
+    if (!data.success) {
+      throw new Error(data.error || 'Lỗi bóc tách biểu mẫu.');
     }
 
-    state.formMeta = formMeta;
+    resetFormDerivedState();
+    state.formMeta = data.formMeta;
     renderSchemaResults(state.formMeta);
     autoGroupConstructs();
     renderWeightsEditor(state.formMeta);
@@ -161,7 +180,7 @@ function renderSchemaResults(meta) {
       <td><span class="chip chip-cyan">${q.type}</span></td>
       <td><strong style="color: var(--text-primary);">${escapeHtml(q.title)}</strong></td>
       <td style="color: var(--text-secondary); font-size: 0.82rem;">
-        ${q.options && q.options.length > 0 ? q.options.slice(0, 4).join(' | ') + (q.options.length > 4 ? '...' : '') : 'Văn bản mở'}
+        ${q.options && q.options.length > 0 ? q.options.slice(0, 4).map(opt => escapeHtml(opt)).join(' | ') + (q.options.length > 4 ? '...' : '') : 'Văn bản mở'}
       </td>
       <td>${q.isRequired ? '<span class="chip chip-danger">Có</span>' : '<span style="color:var(--text-muted)">Không</span>'}</td>
     `;
@@ -208,19 +227,20 @@ function autoGroupConstructs(isManual = false) {
   }
 }
 
-function renderSvgBarChart(options, weights) {
+function renderSvgBarChart(options, weights, isCheckbox = false) {
   if (!options || options.length === 0) return '';
   const total = weights.reduce((sum, w) => sum + (Number(w) || 0), 0) || 100;
-  
+
   const width = 360;
   const height = 48;
   const barWidth = width / options.length;
 
   let rects = '';
   options.forEach((opt, idx) => {
-    const val = Number(weights[idx]) || 0;
-    const pct = Math.round((val / total) * 100);
-    const barHeight = Math.max(4, Math.round((val / 100) * (height - 18)));
+    const val = Math.max(0, Number(weights[idx]) || 0);
+    const pct = isCheckbox ? Math.min(100, Math.round(val)) : Math.round((val / total) * 100);
+    const ratio = pct / 100;
+    const barHeight = Math.max(4, Math.round(ratio * (height - 18)));
     const x = idx * barWidth + 4;
     const y = height - barHeight - 14;
 
@@ -235,7 +255,7 @@ function renderSvgBarChart(options, weights) {
 
   return `
     <div style="background: var(--bg-subtle); border: 1px solid var(--border-hairline); border-radius: 4px; padding: 0.5rem; margin-top: 0.75rem;">
-      <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase; margin-bottom: 0.25rem;">Biểu đồ phân bổ tỷ lệ dự kiến:</div>
+      <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase; margin-bottom: 0.25rem;">${isCheckbox ? 'Xác suất tick chọn từng mục:' : 'Biểu đồ phân bổ tỷ lệ dự kiến:'}</div>
       <svg width="100%" height="${height}" viewBox="0 0 ${width} ${height}" style="overflow: visible;">
         ${rects}
       </svg>
@@ -248,7 +268,7 @@ function renderWeightsEditor(meta) {
   container.innerHTML = '';
 
   const choiceQuestions = meta.questions.filter(q => ['RADIO', 'DROPDOWN', 'CHECKBOX', 'SCALE_LIKERT'].includes(q.type));
-  const textQuestions = meta.questions.filter(q => ['SHORT_TEXT', 'PARAGRAPH'].includes(q.type));
+  const textQuestions = meta.questions.filter(q => ['SHORT_TEXT', 'PARAGRAPH', 'DATE', 'TIME'].includes(q.type));
 
   if (choiceQuestions.length === 0 && textQuestions.length === 0) {
     container.innerHTML = '<p style="color: var(--text-muted);">Biểu mẫu này không có câu hỏi nào cần cấu hình.</p>';
@@ -314,7 +334,7 @@ function renderWeightsEditor(meta) {
     }
 
     const typeLabel = isCheckbox ? 'HỘP KIỂM (CHỌN NHIỀU)' : (isLikert ? 'THANG ĐO LIKERT' : q.type);
-    const chartHtml = `<div id="chart-preview-${q.entryId}">${renderSvgBarChart(q.options, currentWeights)}</div>`;
+    const chartHtml = `<div id="chart-preview-${q.entryId}">${renderSvgBarChart(q.options, currentWeights, isCheckbox)}</div>`;
 
     box.innerHTML = `
       <div style="font-weight: 800; font-size: 0.95rem; margin-bottom: 0.65rem; color: var(--text-primary); display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem;">
@@ -350,7 +370,7 @@ function renderWeightsEditor(meta) {
           <span class="chip chip-mono" style="font-size:0.75rem; margin-right: 0.4rem;">${escapeHtml(q.sectionTitle || 'Phần 1')}</span>
           <div style="margin-top: 0.35rem;">${escapeHtml(q.title)}</div>
         </div>
-        <span class="chip chip-mono">${q.type === 'PARAGRAPH' ? 'ĐOẠN VĂN' : 'VĂN BẢN NGẮN'}</span>
+        <span class="chip chip-mono">${q.type === 'PARAGRAPH' ? 'ĐOẠN VĂN' : (q.type === 'DATE' ? 'NGÀY THÁNG' : (q.type === 'TIME' ? 'GIỜ PHÚT' : 'VĂN BẢN NGẮN'))}</span>
       </div>
       <div style="font-size: 0.82rem; color: var(--text-muted); margin-top: 0.35rem;">
         Hệ thống tự động sinh nội dung phản hồi văn bản mở ngẫu nhiên, tự nhiên và thực tế.
@@ -371,6 +391,7 @@ function handleAssignConstruct(entryId, factorKey) {
     if (!state.constructs[fullKey]) state.constructs[fullKey] = [];
     state.constructs[fullKey].push(entryId);
   }
+  markDatasetDirty();
   saveToStorage();
 }
 
@@ -380,19 +401,26 @@ function handleToggleReverse(entryId, isChecked) {
   } else {
     state.reverseItems = state.reverseItems.filter(id => id !== entryId);
   }
+  markDatasetDirty();
   saveToStorage();
 }
 
 function updateChartPreview(entryId) {
   const inputs = document.querySelectorAll(`.weight-input[data-entry="${entryId}"]`);
-  const weights = Array.from(inputs).map(inp => parseInt(inp.value, 10) || 0);
-  const q = state.formMeta.questions.find(item => item.entryId === entryId);
+  const weights = Array.from(inputs).map(inp => {
+    const parsed = parseInt(inp.value, 10);
+    return Number.isNaN(parsed) ? 0 : Math.max(0, parsed);
+  });
+  const q = state.formMeta && state.formMeta.questions.find(item => item.entryId === entryId);
   if (q) {
     const container = document.getElementById(`chart-preview-${entryId}`);
     if (container) {
-      container.innerHTML = renderSvgBarChart(q.options, weights);
+      container.innerHTML = renderSvgBarChart(q.options, weights, q.type === 'CHECKBOX');
     }
   }
+  collectCustomWeights();
+  markDatasetDirty();
+  saveToStorage();
 }
 
 function collectCustomWeights() {
@@ -400,7 +428,8 @@ function collectCustomWeights() {
   document.querySelectorAll('.weight-input').forEach(input => {
     const entry = input.dataset.entry;
     const optIdx = parseInt(input.dataset.optIndex, 10);
-    const val = parseInt(input.value, 10) || 0;
+    const parsed = parseInt(input.value, 10);
+    const val = Number.isNaN(parsed) ? 0 : Math.max(0, parsed);
 
     if (!weightsMap[entry]) {
       weightsMap[entry] = [];
@@ -552,6 +581,7 @@ function handleApplyWeightsCode() {
   }
 
   renderWeightsEditor(state.formMeta);
+  markDatasetDirty();
   saveToStorage();
   if (statusEl) {
     statusEl.style.color = '#059669';
@@ -559,63 +589,56 @@ function handleApplyWeightsCode() {
   }
 }
 
-async function handleGeneratePreview() {
+async function handleGeneratePreview(silent = false) {
   if (!state.formMeta) {
     alert('Vui lòng phân tích biểu mẫu ở Tab 1 trước.');
-    return;
+    return false;
   }
 
-  const count = parseInt(document.getElementById('cfg-count').value, 10) || 10;
+  const count = Math.max(1, parseInt(document.getElementById('cfg-count').value, 10) || 10);
   const mode = document.getElementById('cfg-mode').value;
   const weights = collectCustomWeights();
 
   try {
-    let batch, matrix;
-    const isClientStandalone = Boolean(window.Capacitor || !window.location.origin.includes(':3000'));
+    const res = await fetch('/api/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        questions: state.formMeta.questions,
+        count,
+        config: {
+          mode,
+          weights,
+          constructs: state.constructs,
+          reverseItems: state.reverseItems
+        }
+      })
+    });
 
-    if (window.FormForgeEngine && isClientStandalone) {
-      const generated = window.FormForgeEngine.generateBatchDataset(state.formMeta.questions, count, {
-        mode,
-        weights,
-        constructs: state.constructs,
-        reverseItems: state.reverseItems
-      });
-      batch = generated.batch;
-      matrix = generated.matrix;
-    } else {
-      const res = await fetch('/api/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          questions: state.formMeta.questions,
-          count,
-          config: {
-            mode,
-            weights,
-            constructs: state.constructs,
-            reverseItems: state.reverseItems
-          }
-        })
-      });
-
-      const data = await res.json();
-      if (!data.success) {
-        throw new Error(data.error);
-      }
-      batch = data.batch;
-      matrix = data.matrix;
+    const data = await res.json();
+    if (!data.success) {
+      throw new Error(data.error || 'Không thể sinh dữ liệu');
     }
+
+    const batch = data.batch || [];
+    const matrix = data.matrix || [];
 
     state.dataset = {
       batch,
       matrix
     };
+    state.datasetDirty = false;
+    state.datasetFromCsv = false;
 
-    renderExportTable(data.matrix);
+    renderExportTable(matrix);
     saveToStorage();
-    alert(`Đã sinh thành công ${data.batch.length} bản ghi ma trận dữ liệu! Bạn có thể nhấn 'Bắt đầu Nộp phiếu' ngay trên màn hình này hoặc xem bảng dữ liệu tại Tab 3.`);
+    if (!silent) {
+      alert(`Đã sinh thành công ${batch.length} bản ghi ma trận dữ liệu! Bạn có thể nhấn 'Bắt đầu Nộp phiếu' ngay trên màn hình này hoặc xem bảng dữ liệu tại Tab 3.`);
+    }
+    return true;
   } catch (err) {
     alert('Lỗi sinh dữ liệu: ' + err.message);
+    return false;
   }
 }
 
@@ -695,8 +718,11 @@ async function handleStartDispatch() {
     return;
   }
 
-  if (!state.dataset.batch || state.dataset.batch.length === 0) {
-    await handleGeneratePreview();
+  if (!state.dataset.batch || state.dataset.batch.length === 0 || (state.datasetDirty && !state.datasetFromCsv)) {
+    const ok = await handleGeneratePreview(true);
+    if (!ok || !state.dataset.batch || state.dataset.batch.length === 0) {
+      return;
+    }
   }
 
   const pacing = document.getElementById('dispatch-pacing').value;
@@ -738,15 +764,6 @@ async function handleStartDispatch() {
   let completedCount = 0;
 
   async function doSubmitSingle(payload) {
-    const isClientStandalone = Boolean(window.Capacitor || !window.location.origin.includes(':3000'));
-    if (window.FormForgeEngine && isClientStandalone) {
-      return await window.FormForgeEngine.submitSingleResponse(
-        state.formMeta.formAction,
-        payload,
-        state.formMeta.fbzx,
-        state.formMeta.pageHistory || '0'
-      );
-    }
     const res = await fetch('/api/submit-single', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -879,20 +896,6 @@ async function handleExportCsv() {
     return;
   }
 
-  const isClientStandalone = Boolean(window.Capacitor || !window.location.origin.includes(':3000'));
-  if (window.FormForgeEngine && isClientStandalone) {
-    const csvContent = window.FormForgeEngine.datasetToCsv(state.dataset.matrix);
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `formforge_dataset_${Date.now()}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    return;
-  }
-
   try {
     const res = await fetch('/api/export-csv', {
       method: 'POST',
@@ -908,13 +911,15 @@ async function handleExportCsv() {
     document.body.appendChild(a);
     a.click();
     a.remove();
+    window.URL.revokeObjectURL(url);
   } catch (err) {
     alert('Lỗi xuất CSV: ' + err.message);
   }
 }
 
 function handleImportCsvFile(event) {
-  const file = event.target.files[0];
+  const inputEl = event.target;
+  const file = inputEl.files[0];
   if (!file) return;
 
   const reader = new FileReader();
@@ -937,11 +942,15 @@ function handleImportCsvFile(event) {
         matrix: data.matrix,
         batch: data.batch
       };
+      state.datasetDirty = false;
+      state.datasetFromCsv = true;
 
       renderExportTable(data.matrix);
-      alert(`Đã nhập thành công ${data.totalRows} dòng từ file CSV! Dữ liệu đã sẵn sàng để phát ở Tab 3.`);
+      alert(`Đã nhập thành công ${data.totalRows} dòng từ file CSV! Dữ liệu đã sẵn sàng để phát ở Tab 2.`);
     } catch (err) {
       alert('Lỗi nạp file CSV: ' + err.message);
+    } finally {
+      inputEl.value = '';
     }
   };
   reader.readAsText(file, 'utf-8');
@@ -953,43 +962,24 @@ function handleImportCsvFile(event) {
 // ==========================================
 async function handleRunAuditReport() {
   if (!state.dataset.matrix || state.dataset.matrix.length === 0) {
-    alert('Chưa có dữ liệu để kiểm toán. Vui lòng sinh ma trận ở Tab 2 hoặc nhập file CSV ở Tab 4.');
+    alert('Chưa có dữ liệu để kiểm toán. Vui lòng sinh ma trận ở Tab 2 hoặc nhập file CSV ở Tab 3.');
     return;
   }
 
   try {
-    let report;
-    const isClientStandalone = Boolean(window.Capacitor || !window.location.origin.includes(':3000'));
+    const res = await fetch('/api/audit-dataset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        matrix: state.dataset.matrix,
+        questions: state.formMeta ? state.formMeta.questions : [],
+        constructs: state.constructs
+      })
+    });
 
-    if (window.FormForgeEngine && isClientStandalone) {
-      const fullAudit = window.FormForgeEngine.auditFullDataset(state.dataset.matrix, state.constructs);
-      report = {
-        totalResponses: fullAudit.totalRows,
-        straightLineRate: fullAudit.straightLineRate,
-        overallAlpha: {
-          alpha: fullAudit.overallAlpha,
-          isAccepted: fullAudit.overallAlpha >= 0.7,
-          rating: fullAudit.overallAlpha >= 0.8 ? 'RẤT TỐT (EXCELLENT)' : (fullAudit.overallAlpha >= 0.7 ? 'ĐẠT CHUẨN (ACCEPTABLE)' : 'KHÔNG ĐẠT (POOR)')
-        },
-        constructAlphas: fullAudit.constructAlphas || {}
-      };
-    } else {
-      const res = await fetch('/api/audit-dataset', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          matrix: state.dataset.matrix,
-          questions: state.formMeta ? state.formMeta.questions : [],
-          constructs: state.constructs
-        })
-      });
-
-      const data = await res.json();
-      if (!data.success) throw new Error(data.error);
-      report = data.report;
-    }
-
-    renderAuditReport(report);
+    const data = await res.json();
+    if (!data.success) throw new Error(data.error);
+    renderAuditReport(data.report);
   } catch (err) {
     alert('Lỗi kiểm toán: ' + err.message);
   }

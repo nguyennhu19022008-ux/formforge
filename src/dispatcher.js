@@ -53,12 +53,47 @@ export async function submitSingleResponse(formAction, payload, fbzx = null, pag
     });
 
     const latencyMs = Date.now() - startTime;
-    const isSuccess = response.status === 200 || response.status === 302;
+    const finalUrl = response.url || '';
+    const html = await response.text().catch(() => '');
+
+    let isSuccess = response.status === 200 || response.status === 302;
+    let errorDetail = null;
+
+    if (finalUrl.includes('accounts.google.com')) {
+      isSuccess = false;
+      errorDetail = 'Biểu mẫu yêu cầu đăng nhập Google (redirect ServiceLogin)';
+    } else if (isSuccess && html) {
+      const hasConfirm =
+        html.includes('freebirdFormviewerViewResponseConfirmContentContainer') ||
+        html.includes('Câu trả lời của bạn đã được ghi lại') ||
+        html.includes('Your response has been recorded');
+
+      const hasValidationErr =
+        html.includes('freebirdFormviewerViewValidationError') ||
+        html.includes('Câu hỏi này là bắt buộc') ||
+        html.includes('This is a required question');
+
+      const isClosed =
+        html.includes('không còn chấp nhận câu trả lời') ||
+        html.includes('no longer accepting responses');
+
+      if (isClosed) {
+        isSuccess = false;
+        errorDetail = 'Biểu mẫu đã đóng, không còn nhận phản hồi';
+      } else if (hasValidationErr && !hasConfirm) {
+        isSuccess = false;
+        errorDetail = 'Google Form từ chối (thiếu câu bắt buộc hoặc sai pageHistory)';
+      } else if (html.includes('<form') && !hasConfirm) {
+        isSuccess = false;
+        errorDetail = 'Form chưa được ghi nhận (trả lại trang nhập liệu)';
+      }
+    }
 
     return {
       success: isSuccess,
       status: response.status,
       statusText: response.statusText,
+      ...(errorDetail ? { error: errorDetail } : {}),
       latencyMs,
       timestamp: new Date().toISOString()
     };

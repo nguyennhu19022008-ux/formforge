@@ -67,12 +67,23 @@ export function calculateCronbachAlpha(matrix, columnKeys) {
   const totalScores = new Array(matrix.length).fill(0);
 
   for (const key of columnKeys) {
-    const colValues = [];
+    const rawVals = matrix.map(row => {
+      const val = parseFloat(row ? row[key] : undefined);
+      return Number.isNaN(val) ? null : val;
+    });
+    const validVals = rawVals.filter(v => v !== null);
+    if (validVals.length < 2) {
+      return {
+        alpha: null,
+        valid: false,
+        note: `Biến "${key}" không đủ dữ liệu số hợp lệ trong ma trận`
+      };
+    }
+
+    const colMean = mean(validVals);
+    const colValues = rawVals.map(v => (v === null ? colMean : v));
     for (let i = 0; i < matrix.length; i++) {
-      const val = parseFloat(matrix[i][key]);
-      const numVal = isNaN(val) ? 3 : val;
-      colValues.push(numVal);
-      totalScores[i] += numVal;
+      totalScores[i] += colValues[i];
     }
     itemVars.push(variance(colValues));
   }
@@ -81,7 +92,7 @@ export function calculateCronbachAlpha(matrix, columnKeys) {
   const totalVar = variance(totalScores);
 
   if (totalVar === 0) {
-    return { alpha: 0, valid: true, rating: 'Rất kém (Không có phương sai)' };
+    return { alpha: 0, valid: true, isAccepted: false, itemCount: k, sampleSize: matrix.length, rating: 'Rất kém (Không có phương sai)' };
   }
 
   const alpha = (k / (k - 1)) * (1 - (sumItemVar / totalVar));
@@ -94,6 +105,7 @@ export function calculateCronbachAlpha(matrix, columnKeys) {
 
   return {
     alpha: roundedAlpha,
+    valid: true,
     itemCount: k,
     sampleSize: matrix.length,
     rating,
@@ -139,18 +151,32 @@ export function detectStraightLining(matrix, likertKeys) {
  * Comprehensive Dataset Audit
  */
 export function auditFullDataset(matrix, questions = [], constructs = {}) {
-  // Identify Likert keys
+  // Identify Likert keys (matrix columns are keyed by q.title)
   const likertQuestions = questions.filter(q => q.type === 'SCALE_LIKERT');
   const likertKeys = likertQuestions.map(q => q.title);
+
+  // Build entryId -> title map so constructs defined by entryId resolve cleanly to matrix keys
+  const entryIdToTitle = {};
+  for (const q of questions) {
+    if (q && q.entryId && q.title) {
+      entryIdToTitle[q.entryId] = q.title;
+    }
+  }
 
   // 1. Overall Cronbach's Alpha
   const overallAlpha = calculateCronbachAlpha(matrix, likertKeys);
 
-  // 2. Alpha by construct (if constructs provided)
+  // 2. Alpha by construct (resolve entryIds -> column titles)
   const constructAlphas = {};
   for (const [cName, cKeys] of Object.entries(constructs)) {
     if (Array.isArray(cKeys) && cKeys.length >= 2) {
-      constructAlphas[cName] = calculateCronbachAlpha(matrix, cKeys);
+      const resolvedKeys = cKeys
+        .map(k => entryIdToTitle[k] || k)
+        .filter(k => matrix.length > 0 && Object.prototype.hasOwnProperty.call(matrix[0], k));
+
+      if (resolvedKeys.length >= 2) {
+        constructAlphas[cName] = calculateCronbachAlpha(matrix, resolvedKeys);
+      }
     }
   }
 
