@@ -170,7 +170,7 @@ export async function parseGoogleForm(rawUrl) {
 
       if (!Array.isArray(payloadMeta) || payloadMeta.length === 0) continue;
 
-      // Handle Type 7: GRID (Lưới trắc nghiệm nhiều dòng / Multiple Choice Grid)
+      // Handle Type 7: GRID (Multiple Choice Grid or Checkbox Grid)
       if (typeCode === 7) {
         let colOptions = [];
         if (payloadMeta[0] && Array.isArray(payloadMeta[0][1])) {
@@ -185,6 +185,7 @@ export async function parseGoogleForm(rawUrl) {
           if (!rowMeta) continue;
           const entryId = rowMeta[0];
           const isRequired = Boolean(rowMeta[2] === 1);
+          const isCheckboxGrid = Array.isArray(rowMeta[11]) && rowMeta[11][0] === 1;
           let rowLabel = '';
           if (Array.isArray(rowMeta[3]) && rowMeta[3].length > 0) {
             rowLabel = rowMeta[3][0] || '';
@@ -199,7 +200,7 @@ export async function parseGoogleForm(rawUrl) {
               rawEntryId: entryId,
               title: fullTitle,
               description: qDesc,
-              type: 'SCALE_LIKERT',
+              type: isCheckboxGrid ? 'CHECKBOX' : 'SCALE_LIKERT',
               typeCode: 7,
               sectionIndex: currentSectionIndex,
               sectionTitle: currentSectionTitle,

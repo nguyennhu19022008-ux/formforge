@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icon.png" />
   <title>FORMFORGE /// Google Form Automation & QA Engine</title>
-  <link rel="stylesheet" href="styles.css?v=20261207" />
+  <link rel="stylesheet" href="styles.css?v=20261207_2" />
 </head>
 <body>
 
@@ -83,7 +83,7 @@
           </div>
 
           <!-- Quick Action Bar -->
-          <div style="background: var(--bg-surface); border: 1px solid var(--border-hairline); border-radius: 4px; padding: 1.25rem 1.5rem; margin-bottom: 2rem; display: flex; align-items: center; justify-content: space-between;">
+          <div class="responsive-header-flex" style="background: var(--bg-surface); border: 1px solid var(--border-hairline); border-radius: 4px; padding: 1.25rem 1.5rem; margin-bottom: 2rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem;">
             <div>
               <div style="font-weight: 800; font-size: 1rem; color: var(--text-primary);">⚡ Bắt đầu nhanh trong 30 giây</div>
               <div style="color: var(--text-muted); font-size: 0.85rem;">Bạn chưa có sẵn biểu mẫu? Nhấn nút dưới đây để nạp tự động một Google Form mẫu và trải nghiệm ngay quy trình.</div>
@@ -304,8 +304,8 @@
             </div>
 
             <!-- Nút phụ: Sinh thử dữ liệu & Tự động gom nhóm -->
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; padding-top: 0.85rem; border-top: 1px dashed var(--border-hairline);">
-              <div style="display: flex; gap: 0.75rem;">
+            <div class="responsive-header-flex" style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; padding-top: 0.85rem; border-top: 1px dashed var(--border-hairline); gap: 0.75rem;">
+              <div class="responsive-action-wrap" style="display: flex; gap: 0.75rem;">
                 <button class="btn-secondary" onclick="handleGeneratePreview()" style="font-size: 0.82rem;">
                   ⚡ Sinh thử Ma trận Mẫu
                 </button>
@@ -413,12 +413,12 @@ all: 10, 15, 30, 30, 15</pre>
         <!-- ========================================== -->
         <section class="tab-panel" id="tab-export">
           <div class="section-header">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div class="responsive-header-flex" style="display: flex; justify-content: space-between; align-items: center; gap: 1rem;">
               <div>
                 <h2 class="section-title">Xem trước, Xuất & Nhập Ma trận Dữ liệu</h2>
                 <p class="section-desc">Xuất file CSV để nạp vào IBM SPSS Statistics hoặc tải lên file dữ liệu có sẵn của bạn để tự động bơm vào Google Form.</p>
               </div>
-              <div style="display: flex; gap: 0.75rem;">
+              <div class="responsive-action-wrap" style="display: flex; gap: 0.75rem;">
                 <label class="btn-secondary" style="cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
                   📤 Nhập File CSV có sẵn
                   <input type="file" id="csv-file-input" accept=".csv" style="display: none;" onchange="handleImportCsvFile(event)" />
@@ -448,7 +448,7 @@ all: 10, 15, 30, 30, 15</pre>
         <!-- ========================================== -->
         <section class="tab-panel" id="tab-audit">
           <div class="section-header">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div class="responsive-header-flex" style="display: flex; justify-content: space-between; align-items: center; gap: 1rem;">
               <div>
                 <h2 class="section-title">Kiểm toán Liêm chính Học thuật & Dấu vết số</h2>
                 <p class="section-desc">Tự động phân tích ma trận dữ liệu hiện tại để tính toán chỉ số Cronbach's Alpha, phát hiện phiếu điền ẩu (Straight-lining) và cảnh báo nguy cơ bị Hội đồng phát hiện.</p>
@@ -535,7 +535,7 @@ all: 10, 15, 30, 30, 15</pre>
           </div>
 
           <!-- GAS Script Viewer -->
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem;">
+          <div class="responsive-header-flex" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem; gap: 0.75rem;">
             <h3 style="font-size: 1.15rem; font-weight: 800; color: var(--text-primary);">Mã nguồn Google Apps Script đồng hành (Companion Script)</h3>
             <button class="btn-secondary" onclick="copyGasCode(this)">📋 Sao chép mã nguồn GAS</button>
           </div>
@@ -546,6 +546,6 @@ all: 10, 15, 30, 30, 15</pre>
     </div>
   </div>
 
-  <script src="app.js?v=20261207"></script>
+  <script src="app.js?v=20261207_2"></script>
 </body>
 </html>

@@ -517,6 +517,82 @@ body, html {
 }
 
 @media (max-width: 900px) {
+  /* Calm Mobile Performance: disable animations/transitions on mobile & tablet */
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .studio-navbar {
+    padding: 0 1rem;
+    height: 56px;
+  }
+
+  .brand-badge > span:last-child {
+    display: none;
+  }
+
+  .status-indicator {
+    font-size: 0.72rem;
+    padding: 0.25rem 0.6rem;
+  }
+
+  .studio-layout {
+    flex-direction: column;
+    min-height: calc(100vh - 56px);
+  }
+
+  .studio-sidebar {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--border-hairline);
+    padding: 0.65rem 0.75rem;
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 0.45rem;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .nav-tab-btn {
+    padding: 0.6rem 0.85rem;
+    font-size: 0.82rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .studio-content {
+    padding: 1.25rem 1rem;
+  }
+
+  .section-title {
+    font-size: 1.35rem;
+  }
+
+  .input-group {
+    flex-direction: column;
+  }
+
+  .input-group .btn-primary {
+    padding: 0.85rem 1.25rem;
+    width: 100%;
+  }
+
+  .guide-step {
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+
+  .responsive-header-flex {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 0.9rem !important;
+  }
+
+  .responsive-action-wrap {
+    flex-wrap: wrap !important;
+    width: 100%;
+  }
+
   .bulk-code-grid {
     grid-template-columns: 1fr !important;
   }
