@@ -16,9 +16,14 @@ const USER_AGENTS = [
 export async function submitSingleResponse(formAction, payload, fbzx = null, pageHistory = '0') {
   const startTime = Date.now();
   const searchParams = new URLSearchParams();
+  const safePayload = payload || {};
+  const effectivePageHistory = Object.prototype.hasOwnProperty.call(safePayload, '__pageHistory')
+    ? (safePayload.__pageHistory || pageHistory || '0')
+    : (pageHistory || '0');
 
   // Attach all entry values
-  for (const [key, value] of Object.entries(payload)) {
+  for (const [key, value] of Object.entries(safePayload)) {
+    if (key === '__pageHistory') continue;
     if (Array.isArray(value)) {
       // For checkboxes, repeat key
       for (const item of value) {
@@ -32,7 +37,7 @@ export async function submitSingleResponse(formAction, payload, fbzx = null, pag
   // Google Form standard metadata
   searchParams.append('fvv', '1');
   searchParams.append('draftResponse', '[]');
-  searchParams.append('pageHistory', pageHistory || '0');
+  searchParams.append('pageHistory', effectivePageHistory);
   if (fbzx) {
     searchParams.append('fbzx', fbzx);
   }

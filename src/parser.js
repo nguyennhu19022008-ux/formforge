@@ -122,6 +122,8 @@ export async function parseGoogleForm(rawUrl) {
   const rawData = extractFbPublicLoadData(html);
 
   const questions = [];
+  let hasBranching = false;
+  let seenInitialPageBreak = false;
   let formAction = `https://docs.google.com/forms/d/e/${formId}/formResponse`;
 
   // Check if there is an explicit form action
@@ -148,7 +150,11 @@ export async function parseGoogleForm(rawUrl) {
 
       // Type 6 is Section Title / Description block (Tiêu đề mục)
       if (typeCode === 6) {
-        if (currentSectionIndex === 0 && sections[0].title === 'Phần 1: Khởi đầu' && qTitle) {
+        if (
+          currentSectionIndex === 0 &&
+          (sections[0].title === 'Phần 1: Khởi đầu' || sections[0].title === 'Mục không có tiêu đề') &&
+          qTitle
+        ) {
           sections[0].title = qTitle;
           currentSectionTitle = qTitle;
         }
@@ -157,14 +163,27 @@ export async function parseGoogleForm(rawUrl) {
 
       // Type 8 is Section Header / Page Break (Thêm phần mới / Ngắt trang)
       if (typeCode === 8) {
-        currentSectionIndex++;
-        currentSectionTitle = qTitle || `Phần ${currentSectionIndex + 1}`;
-        sections.push({
-          index: currentSectionIndex,
-          title: currentSectionTitle,
-          description: qDesc,
-          questionCount: 0
-        });
+        const isInitialPageBreak =
+          !seenInitialPageBreak &&
+          currentSectionIndex === 0 &&
+          questions.length === 0 &&
+          sections[0].questionCount === 0;
+
+        if (isInitialPageBreak) {
+          seenInitialPageBreak = true;
+          sections[0].title = qTitle || sections[0].title;
+          sections[0].description = qDesc || sections[0].description;
+          currentSectionTitle = sections[0].title;
+        } else {
+          currentSectionIndex++;
+          currentSectionTitle = qTitle || `Phần ${currentSectionIndex + 1}`;
+          sections.push({
+            index: currentSectionIndex,
+            title: currentSectionTitle,
+            description: qDesc,
+            questionCount: 0
+          });
+        }
         continue;
       }
 
@@ -218,6 +237,7 @@ export async function parseGoogleForm(rawUrl) {
 
       let questionType = 'TEXT';
       let options = [];
+      let branching = null;
 
       switch (typeCode) {
         case 0:
@@ -228,14 +248,28 @@ export async function parseGoogleForm(rawUrl) {
           break;
         case 2:
           questionType = 'RADIO';
-          if (Array.isArray(firstMeta[1])) {
-            options = firstMeta[1].map(opt => Array.isArray(opt) ? opt[0] : opt).filter(Boolean);
+          if (Array.isArray(firstMeta && firstMeta[1])) {
+            const optionMeta = firstMeta[1];
+            options = optionMeta.map(opt => Array.isArray(opt) ? opt[0] : opt).filter(Boolean);
+            for (const opt of optionMeta) {
+              if (Array.isArray(opt) && opt[0] && typeof opt[2] === 'number' && !Number.isNaN(opt[2])) {
+                if (!branching) branching = {};
+                branching[opt[0]] = opt[2];
+              }
+            }
           }
           break;
         case 3:
           questionType = 'DROPDOWN';
-          if (Array.isArray(firstMeta[1])) {
-            options = firstMeta[1].map(opt => Array.isArray(opt) ? opt[0] : opt).filter(Boolean);
+          if (Array.isArray(firstMeta && firstMeta[1])) {
+            const optionMeta = firstMeta[1];
+            options = optionMeta.map(opt => Array.isArray(opt) ? opt[0] : opt).filter(Boolean);
+            for (const opt of optionMeta) {
+              if (Array.isArray(opt) && opt[0] && typeof opt[2] === 'number' && !Number.isNaN(opt[2])) {
+                if (!branching) branching = {};
+                branching[opt[0]] = opt[2];
+              }
+            }
           }
           break;
         case 4:
@@ -266,9 +300,13 @@ export async function parseGoogleForm(rawUrl) {
           questionType = `OTHER_${typeCode}`;
       }
 
+      if (branching && Object.keys(branching).length > 0) {
+        hasBranching = true;
+      }
+
       if (entryId) {
         sections[currentSectionIndex].questionCount++;
-        questions.push({
+        const question = {
           id: itemId,
           entryId: `entry.${entryId}`,
           rawEntryId: entryId,
@@ -280,7 +318,11 @@ export async function parseGoogleForm(rawUrl) {
           sectionTitle: currentSectionTitle,
           isRequired,
           options
-        });
+        };
+        if (branching && Object.keys(branching).length > 0) {
+          question.branching = branching;
+        }
+        questions.push(question);
       }
     }
   }
@@ -300,6 +342,7 @@ export async function parseGoogleForm(rawUrl) {
     requiresLogin,
     pageCount,
     pageHistory,
+    hasBranching,
     sections,
     questionCount: questions.length,
     questions

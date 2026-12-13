@@ -177,7 +177,12 @@ function renderSchemaResults(meta) {
       <td style="color: var(--text-muted); font-family: var(--font-mono); font-weight: bold;">${idx + 1}</td>
       <td><span class="chip chip-mono">${q.entryId}</span></td>
       <td><span class="chip chip-mono" style="font-size:0.75rem;">${escapeHtml(q.sectionTitle || 'Phần 1')}</span></td>
-      <td><span class="chip chip-cyan">${q.type}</span></td>
+      <td>
+        <span class="chip chip-cyan">${q.type}</span>
+        ${q.branching && Object.values(q.branching).includes(-3)
+          ? '<span class="chip chip-amber" style="margin-left:0.35rem;font-size:0.7rem;">RẼ NHÁNH SỚM</span>'
+          : ''}
+      </td>
       <td><strong style="color: var(--text-primary);">${escapeHtml(q.title)}</strong></td>
       <td style="color: var(--text-secondary); font-size: 0.82rem;">
         ${q.options && q.options.length > 0 ? q.options.slice(0, 4).map(opt => escapeHtml(opt)).join(' | ') + (q.options.length > 4 ? '...' : '') : 'Văn bản mở'}
@@ -204,17 +209,32 @@ function autoGroupConstructs(isManual = false) {
     return;
   }
 
-  // Heuristic: Group every 2-3 items into F1, F2, Y
+  // Group grid Likert items by their matrix factor prefix: "Factor Name [Statement]"
+  const nonGridQuestions = [];
+  likertQuestions.forEach(q => {
+    const match = typeof q.title === 'string'
+      ? q.title.match(/^(.+?)\s*\[[^\[\]]+\]\s*$/)
+      : null;
+    const factorName = match && match[1].trim();
+    if (factorName) {
+      if (!state.constructs[factorName]) state.constructs[factorName] = [];
+      state.constructs[factorName].push(q.entryId);
+    } else {
+      nonGridQuestions.push(q);
+    }
+  });
+
+  // Heuristic for non-grid Likert questions: Group every 2-3 items into F1, F2, Y
   let factorIndex = 1;
   let currentGroup = [];
-  const groupSize = likertQuestions.length > 4 ? 3 : 2;
+  const groupSize = nonGridQuestions.length > 4 ? 3 : 2;
 
-  likertQuestions.forEach((q, idx) => {
+  nonGridQuestions.forEach((q, idx) => {
     currentGroup.push(q.entryId);
-    const isLast = idx === likertQuestions.length - 1;
+    const isLast = idx === nonGridQuestions.length - 1;
 
     if (currentGroup.length >= groupSize || isLast) {
-      const isDependent = isLast && likertQuestions.length > 3;
+      const isDependent = isLast && nonGridQuestions.length > 3;
       const fName = isDependent ? 'Y - Nhân tố Phụ thuộc (Kết quả)' : `F${factorIndex} - Nhân tố Độc lập ${factorIndex}`;
       state.constructs[fName] = [...currentGroup];
       currentGroup = [];
@@ -223,8 +243,19 @@ function autoGroupConstructs(isManual = false) {
   });
 
   if (isManual) {
-    alert(`Đã tự động gom nhóm ${likertQuestions.length} biến thang đo Likert vào các nhân tố F1, F2, Y!`);
+    alert(`Đã tự động gom nhóm ${likertQuestions.length} biến thang đo Likert theo tên bảng lưới hoặc nhân tố F1, F2, Y!`);
   }
+}
+
+function renderEarlySubmitNote(q) {
+  const answers = Object.entries(q.branching || {})
+    .filter(([, destination]) => destination === -3)
+    .map(([answer]) => escapeHtml(answer));
+  if (answers.length === 0) return '';
+
+  return `<div style="font-size:0.76rem;color:var(--accent-amber);font-weight:600;margin-top:0.25rem;">
+    ⚠ Rẽ nhánh kết thúc sớm (Submit ngay): "${answers.join('", "')}". Hãy giữ 100% cho đáp án đi tiếp nếu muốn điền đủ các phần sau.
+  </div>`;
 }
 
 function renderSvgBarChart(options, weights, isCheckbox = false) {
@@ -285,8 +316,17 @@ function renderWeightsEditor(meta) {
 
     const isCheckbox = q.type === 'CHECKBOX';
     const isLikert = q.type === 'SCALE_LIKERT';
+    const hasEarlySubmit = Boolean(q.branching && Object.values(q.branching).includes(-3));
     const equalWeight = isCheckbox ? 50 : (q.options.length > 0 ? Math.round(100 / q.options.length) : 20);
-    const currentWeights = (state.customWeights[q.entryId]) || new Array(q.options.length).fill(equalWeight);
+    let defaultWeights;
+    if (hasEarlySubmit) {
+      const continueOpts = q.options.filter(opt => q.branching[opt] !== -3);
+      const continueW = continueOpts.length > 0 ? Math.round(100 / continueOpts.length) : 100;
+      defaultWeights = q.options.map(opt => (q.branching[opt] === -3 ? 0 : continueW));
+    } else {
+      defaultWeights = new Array(q.options.length).fill(equalWeight);
+    }
+    const currentWeights = state.customWeights[q.entryId] || defaultWeights;
 
     let optionsInputs = '';
     q.options.forEach((opt, oIdx) => {
@@ -314,6 +354,7 @@ function renderWeightsEditor(meta) {
     if (isLikert) {
       const assignedConstruct = Object.keys(state.constructs).find(c => state.constructs[c].includes(q.entryId)) || '';
       const isReverse = state.reverseItems.includes(q.entryId);
+      const isStandardConstruct = /^(F[123]|Y)(?:\s*-|$)/.test(assignedConstruct);
 
       constructSelectorHtml = `
         <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 0.75rem; background: var(--bg-subtle); padding: 0.5rem 0.85rem; border-radius: 4px;">
@@ -324,6 +365,9 @@ function renderWeightsEditor(meta) {
             <option value="F2" ${assignedConstruct.startsWith('F2') ? 'selected' : ''}>F2 - Nhân tố Độc lập 2</option>
             <option value="F3" ${assignedConstruct.startsWith('F3') ? 'selected' : ''}>F3 - Nhân tố Độc lập 3</option>
             <option value="Y" ${assignedConstruct.startsWith('Y') ? 'selected' : ''}>Y - Nhân tố Phụ thuộc</option>
+            ${assignedConstruct && !isStandardConstruct
+              ? `<option value="${escapeHtml(assignedConstruct)}" selected>${escapeHtml(assignedConstruct)}</option>`
+              : ''}
           </select>
           <label style="margin-left: auto; display: flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; cursor: pointer; color: var(--accent-rose); font-weight: 600;">
             <input type="checkbox" ${isReverse ? 'checked' : ''} onchange="handleToggleReverse('${q.entryId}', this.checked)" />
@@ -342,6 +386,7 @@ function renderWeightsEditor(meta) {
           <span class="chip chip-mono" style="margin-right: 0.4rem;">${q.entryId}</span>
           <span class="chip chip-mono" style="font-size:0.75rem; margin-right: 0.4rem;">${escapeHtml(q.sectionTitle || 'Phần 1')}</span>
           <div style="margin-top: 0.35rem; line-height: 1.4;">${escapeHtml(q.title)}</div>
+          ${renderEarlySubmitNote(q)}
           ${isCheckbox ? '<div style="font-size: 0.76rem; color: var(--text-muted); font-weight: normal; margin-top: 0.25rem;">* Hộp kiểm cho phép chọn nhiều mục: Nhập % xác suất tick chọn cho từng phương án.</div>' : ''}
         </div>
         <span class="chip chip-cyan" style="white-space: nowrap;">${typeLabel}</span>
@@ -369,6 +414,7 @@ function renderWeightsEditor(meta) {
           <span class="chip chip-mono" style="margin-right: 0.4rem;">${q.entryId}</span>
           <span class="chip chip-mono" style="font-size:0.75rem; margin-right: 0.4rem;">${escapeHtml(q.sectionTitle || 'Phần 1')}</span>
           <div style="margin-top: 0.35rem;">${escapeHtml(q.title)}</div>
+          ${renderEarlySubmitNote(q)}
         </div>
         <span class="chip chip-mono">${q.type === 'PARAGRAPH' ? 'ĐOẠN VĂN' : (q.type === 'DATE' ? 'NGÀY THÁNG' : (q.type === 'TIME' ? 'GIỜ PHÚT' : 'VĂN BẢN NGẮN'))}</span>
       </div>
@@ -387,7 +433,11 @@ function handleAssignConstruct(entryId, factorKey) {
   });
 
   if (factorKey) {
-    const fullKey = factorKey === 'Y' ? 'Y - Nhân tố Phụ thuộc (Kết quả)' : `${factorKey} - Nhân tố Độc lập ${factorKey.slice(1)}`;
+    const fullKey = factorKey === 'Y'
+      ? 'Y - Nhân tố Phụ thuộc (Kết quả)'
+      : /^F[123]$/.test(factorKey)
+        ? `${factorKey} - Nhân tố Độc lập ${factorKey.slice(1)}`
+        : factorKey;
     if (!state.constructs[fullKey]) state.constructs[fullKey] = [];
     state.constructs[fullKey].push(entryId);
   }

@@ -27,6 +27,29 @@ function stdev(arr) {
   return Math.sqrt(variance(arr));
 }
 
+function buildOptionScoreMap(q) {
+  const scores = {};
+  if (!Array.isArray(q.options) || q.options.length === 0) return scores;
+
+  const allNumeric = q.options.every(opt => String(opt).trim() !== '' && !Number.isNaN(Number(opt)));
+  q.options.forEach((opt, idx) => {
+    scores[String(opt)] = allNumeric ? Number(opt) : idx + 1;
+  });
+  return scores;
+}
+
+function resolveNumericScore(rawVal, scoreMap) {
+  if (
+    scoreMap &&
+    rawVal !== undefined &&
+    rawVal !== null &&
+    Object.prototype.hasOwnProperty.call(scoreMap, String(rawVal))
+  ) {
+    return scoreMap[String(rawVal)];
+  }
+  return parseFloat(rawVal);
+}
+
 /**
  * Calculate Pearson correlation coefficient between two numeric arrays
  */
@@ -57,7 +80,7 @@ export function calculatePearson(arr1, arr2) {
  * Calculate Cronbach's Alpha for a group of Likert items
  * Alpha = (k / (k - 1)) * (1 - sum(var_i) / var_total)
  */
-export function calculateCronbachAlpha(matrix, columnKeys) {
+export function calculateCronbachAlpha(matrix, columnKeys, scoreMaps = {}) {
   if (!matrix || matrix.length < 2 || !columnKeys || columnKeys.length < 2) {
     return { alpha: null, valid: false, note: 'Cần tối thiểu 2 biến và 2 quan sát' };
   }
@@ -68,7 +91,7 @@ export function calculateCronbachAlpha(matrix, columnKeys) {
 
   for (const key of columnKeys) {
     const rawVals = matrix.map(row => {
-      const val = parseFloat(row ? row[key] : undefined);
+      const val = resolveNumericScore(row ? row[key] : undefined, scoreMaps[key]);
       return Number.isNaN(val) ? null : val;
     });
     const validVals = rawVals.filter(v => v !== null);
@@ -116,7 +139,7 @@ export function calculateCronbachAlpha(matrix, columnKeys) {
 /**
  * Detect Straight-lining responses (phiếu điền ẩu - tất cả câu chọn cùng một số)
  */
-export function detectStraightLining(matrix, likertKeys) {
+export function detectStraightLining(matrix, likertKeys, scoreMaps = {}) {
   if (!matrix || matrix.length === 0 || !likertKeys || likertKeys.length < 3) {
     return { count: 0, percentage: 0, suspiciousRows: [] };
   }
@@ -124,7 +147,9 @@ export function detectStraightLining(matrix, likertKeys) {
   const suspiciousRows = [];
 
   matrix.forEach((row, idx) => {
-    const values = likertKeys.map(k => parseFloat(row[k])).filter(v => !isNaN(v));
+    const values = likertKeys
+      .map(k => resolveNumericScore(row[k], scoreMaps[k]))
+      .filter(v => !Number.isNaN(v));
     if (values.length >= 3) {
       const v = variance(values);
       // If variance is 0, all values are identical (e.g., 5,5,5,5,5 or 3,3,3,3,3)
@@ -154,6 +179,10 @@ export function auditFullDataset(matrix, questions = [], constructs = {}) {
   // Identify Likert keys (matrix columns are keyed by q.title)
   const likertQuestions = questions.filter(q => q.type === 'SCALE_LIKERT');
   const likertKeys = likertQuestions.map(q => q.title);
+  const scoreMaps = {};
+  likertQuestions.forEach(q => {
+    scoreMaps[q.title] = buildOptionScoreMap(q);
+  });
 
   // Build entryId -> title map so constructs defined by entryId resolve cleanly to matrix keys
   const entryIdToTitle = {};
@@ -164,7 +193,7 @@ export function auditFullDataset(matrix, questions = [], constructs = {}) {
   }
 
   // 1. Overall Cronbach's Alpha
-  const overallAlpha = calculateCronbachAlpha(matrix, likertKeys);
+  const overallAlpha = calculateCronbachAlpha(matrix, likertKeys, scoreMaps);
 
   // 2. Alpha by construct (resolve entryIds -> column titles)
   const constructAlphas = {};
@@ -175,18 +204,20 @@ export function auditFullDataset(matrix, questions = [], constructs = {}) {
         .filter(k => matrix.length > 0 && Object.prototype.hasOwnProperty.call(matrix[0], k));
 
       if (resolvedKeys.length >= 2) {
-        constructAlphas[cName] = calculateCronbachAlpha(matrix, resolvedKeys);
+        constructAlphas[cName] = calculateCronbachAlpha(matrix, resolvedKeys, scoreMaps);
       }
     }
   }
 
   // 3. Straight-lining audit
-  const straightLining = detectStraightLining(matrix, likertKeys);
+  const straightLining = detectStraightLining(matrix, likertKeys, scoreMaps);
 
   // 4. Mean & Stdev summary
   const variableSummary = {};
   likertKeys.forEach(k => {
-    const vals = matrix.map(r => parseFloat(r[k])).filter(v => !isNaN(v));
+    const vals = matrix
+      .map(r => resolveNumericScore(r[k], scoreMaps[k]))
+      .filter(v => !Number.isNaN(v));
     variableSummary[k] = {
       mean: Number(mean(vals).toFixed(2)),
       stdev: Number(stdev(vals).toFixed(2))
