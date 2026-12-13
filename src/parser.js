@@ -92,10 +92,35 @@ export async function parseGoogleForm(rawUrl) {
     formId = idMatch[1];
   }
 
-  // Check if form requires login
-  const requiresLogin = html.includes('accounts.google.com/ServiceLogin') || 
-                        html.includes('Bắt buộc phải đăng nhập') ||
-                        html.includes('Sign in to your Google Account');
+  // Check if form requires login (redirect, HTML banner, or FB_PUBLIC_LOAD_DATA_ flags)
+  let requiresLogin =
+    html.includes('accounts.google.com/ServiceLogin') ||
+    html.includes('Bắt buộc phải đăng nhập') ||
+    html.includes('Sign in to your Google Account');
+  let requiresLoginReason = '';
+
+  // Extract FB_PUBLIC_LOAD_DATA_ safely via balanced JSON scan
+  const rawData = extractFbPublicLoadData(html);
+
+  const formSettings =
+    rawData && Array.isArray(rawData[1]) && Array.isArray(rawData[1][10])
+      ? rawData[1][10]
+      : null;
+  const isVerifiedEmail = Boolean(formSettings && formSettings[6] === 2);
+  const isLimitOne = Boolean(formSettings && formSettings[0] === 1);
+
+  if (isVerifiedEmail || isLimitOne) {
+    requiresLogin = true;
+    if (isVerifiedEmail && isLimitOne) {
+      requiresLoginReason = 'Đang bật "Thu thập email: Đã xác minh" & "Giới hạn 1 câu trả lời"';
+    } else if (isVerifiedEmail) {
+      requiresLoginReason = 'Đang bật "Thu thập địa chỉ email: Đã xác minh (Verified)"';
+    } else {
+      requiresLoginReason = 'Đang bật "Giới hạn ở 1 câu trả lời"';
+    }
+  } else if (requiresLogin) {
+    requiresLoginReason = 'Google Form yêu cầu đăng nhập tài khoản Google';
+  }
 
   // Extract fbzx token (anti-replay token)
   let fbzx = null;
@@ -118,8 +143,7 @@ export async function parseGoogleForm(rawUrl) {
     description = descMatch[1].trim();
   }
 
-  // Extract FB_PUBLIC_LOAD_DATA_ safely via balanced JSON scan
-  const rawData = extractFbPublicLoadData(html);
+  // Extract FB_PUBLIC_LOAD_DATA_ safely via balanced JSON scan (already parsed above)
 
   const questions = [];
   let hasBranching = false;
@@ -340,6 +364,7 @@ export async function parseGoogleForm(rawUrl) {
     description,
     fbzx,
     requiresLogin,
+    requiresLoginReason,
     pageCount,
     pageHistory,
     hasBranching,

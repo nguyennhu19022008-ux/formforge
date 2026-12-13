@@ -64,9 +64,9 @@ export async function submitSingleResponse(formAction, payload, fbzx = null, pag
     let isSuccess = response.status === 200 || response.status === 302;
     let errorDetail = null;
 
-    if (finalUrl.includes('accounts.google.com')) {
+    if (response.status === 401 || response.status === 403 || finalUrl.includes('accounts.google.com')) {
       isSuccess = false;
-      errorDetail = 'Biểu mẫu yêu cầu đăng nhập Google (redirect ServiceLogin)';
+      errorDetail = `HTTP ${response.status}: Biểu mẫu đang bật bắt buộc đăng nhập Google (Thu thập email đã xác minh hoặc Giới hạn 1 câu trả lời)`;
     } else if (isSuccess && html) {
       const hasConfirm =
         html.includes('freebirdFormviewerViewResponseConfirmContentContainer') ||

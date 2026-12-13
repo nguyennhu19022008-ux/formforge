@@ -144,7 +144,10 @@ function renderSchemaResults(meta) {
 
   const loginElem = document.getElementById('stat-login-status');
   if (meta.requiresLogin) {
-    loginElem.innerHTML = '<span class="chip chip-danger">BẮT BUỘC ĐĂNG NHẬP</span>';
+    const reasonHtml = meta.requiresLoginReason
+      ? `<div style="font-size:0.74rem;font-family:var(--font-display);font-weight:600;color:var(--accent-rose);margin-top:0.35rem;line-height:1.35;">${escapeHtml(meta.requiresLoginReason)}</div>`
+      : '';
+    loginElem.innerHTML = `<span class="chip chip-danger">BẮT BUỘC ĐĂNG NHẬP</span>${reasonHtml}`;
   } else {
     loginElem.innerHTML = '<span class="chip chip-success">CÔNG KHAI (SẴN SÀNG)</span>';
   }
