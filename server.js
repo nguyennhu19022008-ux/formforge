@@ -14,6 +14,7 @@ import { submitSingleResponse, dispatchBatch } from './src/dispatcher.js';
 import { GOOGLE_APPS_SCRIPT_CODE } from './src/sheets-companion.js';
 import { auditFullDataset } from './src/auditor.js';
 import { SAMPLE_MOCK_SCHEMA } from './src/sample-schema.js';
+import { validateGoogleFormUrl } from './src/url-guard.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -87,6 +88,11 @@ const server = http.createServer(async (req, res) => {
         if (!body.url) {
           return sendJson(res, 400, { success: false, error: 'Thiếu tham số url biểu mẫu' });
         }
+        try {
+          validateGoogleFormUrl(body.url);
+        } catch (err) {
+          return sendJson(res, 400, { success: false, error: err.message });
+        }
 
         if (body.url.includes('MockFormSample2026')) {
           return sendJson(res, 200, { success: true, formMeta: SAMPLE_MOCK_SCHEMA });
@@ -100,7 +106,8 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/api/generate' && req.method === 'POST') {
         const body = await parseJsonBody(req);
         const { questions = [], count = 10, config = {} } = body;
-        const result = generateBatchDataset(questions, count, config);
+        const safeCount = Math.min(5000, Math.max(1, parseInt(count, 10) || 10));
+        const result = generateBatchDataset(questions, safeCount, config);
         return sendJson(res, 200, { success: true, ...result });
       }
 
@@ -124,6 +131,11 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/api/submit-single' && req.method === 'POST') {
         const body = await parseJsonBody(req);
         const { formAction, payload, fbzx, pageHistory } = body;
+        try {
+          validateGoogleFormUrl(formAction);
+        } catch (err) {
+          return sendJson(res, 400, { success: false, error: err.message });
+        }
 
         if (formAction && formAction.includes('MockFormSample2026')) {
           await new Promise(r => setTimeout(r, Math.floor(120 + Math.random() * 200)));
@@ -144,6 +156,11 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/api/dispatch-batch' && req.method === 'POST') {
         const body = await parseJsonBody(req);
         const { formAction, batch = [], fbzx, options = {}, pageHistory } = body;
+        try {
+          validateGoogleFormUrl(formAction);
+        } catch (err) {
+          return sendJson(res, 400, { success: false, error: err.message });
+        }
         if (formAction && formAction.includes('MockFormSample2026')) {
           const results = batch.map((_, idx) => ({
             index: idx + 1,

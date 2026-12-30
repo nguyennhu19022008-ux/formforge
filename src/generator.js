@@ -56,13 +56,21 @@ export function generateSingleResponse(questions, config = {}) {
   const payload = {};
   const readableRow = {};
   let stopAfterSection = null;
+  let jumpToSectionIdx = null;
+  let currentSectionIdx = 0;
+  const visitedPages = new Set([0]);
 
   const {
     mode = 'covariance',
     weights = {},
     constructs = {},       // e.g. { "F1": ["entry.101", "entry.102"], "F2": ["entry.103"] }
-    reverseItems = []      // list of entryIds that are reverse-coded
+    reverseItems = [],     // list of entryIds that are reverse-coded
+    sections = [],
+    collectsEmail = false
   } = config;
+  const sectionIdToIndex = new Map(
+    sections.filter(sec => sec && sec.id != null).map(sec => [Number(sec.id), sec.index])
+  );
 
   // 1. Generate latent factor scores for constructs
   // Factor F_k ~ N(0, 1)
@@ -87,7 +95,18 @@ export function generateSingleResponse(questions, config = {}) {
   }
 
   for (const q of questions) {
-    if (stopAfterSection !== null && (q.sectionIndex || 0) > stopAfterSection) continue;
+    const qSecIdx = q.sectionIndex || 0;
+    if (stopAfterSection !== null && qSecIdx > stopAfterSection) continue;
+    // Apply forward jump only after finishing questions on the current section
+    if (qSecIdx > currentSectionIdx && jumpToSectionIdx !== null) {
+      if (qSecIdx < jumpToSectionIdx) continue;
+      currentSectionIdx = jumpToSectionIdx;
+      jumpToSectionIdx = null;
+    }
+    for (; currentSectionIdx < qSecIdx; currentSectionIdx++) {
+      visitedPages.add(currentSectionIdx);
+    }
+    visitedPages.add(qSecIdx);
     if (q.isSection) continue;
 
     const entryKey = q.entryId;
@@ -192,10 +211,28 @@ export function generateSingleResponse(questions, config = {}) {
     payload[entryKey] = chosenVal;
     readableRow[q.title] = Array.isArray(chosenVal) ? chosenVal.join(', ') : chosenVal;
 
-    if (q.branching && q.branching[chosenVal] === -3) {
-      stopAfterSection = q.sectionIndex || 0;
-      payload.__pageHistory = Array.from({ length: stopAfterSection + 1 }, (_, i) => i).join(',');
+    if (q.branching && Object.prototype.hasOwnProperty.call(q.branching, chosenVal)) {
+      const dest = Number(q.branching[chosenVal]);
+      const targetIdx = sectionIdToIndex.get(dest);
+      if (dest === -3) {
+        stopAfterSection = qSecIdx;
+      } else if (dest > 0 && targetIdx !== undefined && targetIdx > qSecIdx) {
+        jumpToSectionIdx = targetIdx;
+      }
     }
+  }
+
+  if (stopAfterSection === null && sections.length > 0) {
+    for (let idx = jumpToSectionIdx ?? currentSectionIdx; idx < sections.length; idx++) {
+      visitedPages.add(idx);
+    }
+  }
+  if (stopAfterSection !== null || (sections.length > 0 && visitedPages.size < sections.length)) {
+    payload.__pageHistory = [...visitedPages].sort((a, b) => a - b).join(',');
+  }
+  if (collectsEmail === true) {
+    payload.emailAddress = `user${Math.floor(10000 + Math.random() * 90000)}@gmail.com`;
+    readableRow.Email = payload.emailAddress;
   }
 
   return { payload, readableRow };
@@ -240,45 +277,69 @@ export function datasetToCsv(matrix) {
   const headerRow = headers.map(escapeCell).join(',');
   const dataRows = matrix.map(row => headers.map(h => escapeCell(row[h])).join(','));
 
-  return [headerRow, ...dataRows].join('\r\n');
+  return '\uFEFF' + [headerRow, ...dataRows].join('\r\n');
 }
 
 /**
  * Parse an imported CSV string into a dataset matrix and submission batch
  */
 export function parseCsvToDataset(csvString, questions = []) {
-  const lines = csvString.trim().split(/\r?\n/).filter(line => line.trim().length > 0);
-  if (lines.length < 2) {
+  const csv = String(csvString || '').replace(/^\uFEFF/, '');
+  const rawRows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+  let closedQuote = false;
+  const endField = () => {
+    row.push(field.trim());
+    field = '';
+    closedQuote = false;
+  };
+
+  for (let i = 0; i < csv.length; i++) {
+    const ch = csv[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (csv[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          quoted = false;
+          closedQuote = true;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === ',') {
+      endField();
+    } else if (ch === '\r' || ch === '\n') {
+      endField();
+      rawRows.push(row);
+      row = [];
+      if (ch === '\r' && csv[i + 1] === '\n') i++;
+    } else if (ch === '"' && field.trim() === '' && !closedQuote) {
+      field = '';
+      quoted = true;
+    } else if (closedQuote && (ch === ' ' || ch === '\t')) {
+      continue;
+    } else if (closedQuote) {
+      throw new Error('Dấu ngoặc kép không hợp lệ trong file CSV.');
+    } else {
+      field += ch;
+    }
+  }
+  if (quoted) throw new Error('Ô CSV thiếu dấu ngoặc kép đóng.');
+  if (row.length || field.length || closedQuote) {
+    endField();
+    rawRows.push(row);
+  }
+
+  const rows = rawRows.filter(r => r.some(cell => cell !== ''));
+  if (rows.length < 2) {
     throw new Error('File CSV phải chứa ít nhất 1 dòng tiêu đề và 1 dòng dữ liệu.');
   }
 
-  // Parse RFC 4180 CSV row
-  const parseRow = line => {
-    const result = [];
-    let insideQuote = false;
-    let current = '';
-
-    for (let i = 0; i < line.length; i++) {
-      const char = line[i];
-      if (char === '"') {
-        if (insideQuote && line[i + 1] === '"') {
-          current += '"';
-          i++;
-        } else {
-          insideQuote = !insideQuote;
-        }
-      } else if (char === ',' && !insideQuote) {
-        result.push(current.trim());
-        current = '';
-      } else {
-        current += char;
-      }
-    }
-    result.push(current.trim());
-    return result;
-  };
-
-  const headers = parseRow(lines[0]);
+  const headers = rows[0];
   const matrix = [];
   const batch = [];
 
@@ -291,8 +352,8 @@ export function parseCsvToDataset(csvString, questions = []) {
     }
   });
 
-  for (let i = 1; i < lines.length; i++) {
-    const rowValues = parseRow(lines[i]);
+  for (let i = 1; i < rows.length; i++) {
+    const rowValues = rows[i];
     const rowObj = { _id: i };
     const payload = {};
 

@@ -107,6 +107,11 @@ export async function parseGoogleForm(rawUrl) {
       ? rawData[1][10]
       : null;
   const isVerifiedEmail = Boolean(formSettings && formSettings[6] === 2);
+  const collectsEmail = !isVerifiedEmail &&
+    Boolean(
+      (formSettings && formSettings[6] === 3) ||
+      /<input\b[^>]*\sname\s*=\s*["']emailAddress["']/i.test(html)
+    );
   const isLimitOne = Boolean(formSettings && formSettings[0] === 1);
 
   if (isVerifiedEmail || isLimitOne) {
@@ -158,7 +163,7 @@ export async function parseGoogleForm(rawUrl) {
 
   let currentSectionIndex = 0;
   let currentSectionTitle = 'Phần 1: Khởi đầu';
-  const sections = [{ index: 0, title: currentSectionTitle, description: '', questionCount: 0 }];
+  const sections = [{ index: 0, id: null, title: currentSectionTitle, description: '', questionCount: 0 }];
 
   if (rawData && Array.isArray(rawData[1]) && Array.isArray(rawData[1][1])) {
     const rawItems = rawData[1][1];
@@ -195,6 +200,7 @@ export async function parseGoogleForm(rawUrl) {
 
         if (isInitialPageBreak) {
           seenInitialPageBreak = true;
+          sections[0].id = itemId ?? null;
           sections[0].title = qTitle || sections[0].title;
           sections[0].description = qDesc || sections[0].description;
           currentSectionTitle = sections[0].title;
@@ -203,6 +209,7 @@ export async function parseGoogleForm(rawUrl) {
           currentSectionTitle = qTitle || `Phần ${currentSectionIndex + 1}`;
           sections.push({
             index: currentSectionIndex,
+            id: itemId,
             title: currentSectionTitle,
             description: qDesc,
             questionCount: 0
@@ -343,6 +350,13 @@ export async function parseGoogleForm(rawUrl) {
           isRequired,
           options
         };
+        if (
+          [2, 3, 4].includes(typeCode) &&
+          Array.isArray(firstMeta && firstMeta[1]) &&
+          firstMeta[1].some(opt => Array.isArray(opt) && opt[4] === 1)
+        ) {
+          question.hasOtherOption = true;
+        }
         if (branching && Object.keys(branching).length > 0) {
           question.branching = branching;
         }
@@ -365,6 +379,7 @@ export async function parseGoogleForm(rawUrl) {
     fbzx,
     requiresLogin,
     requiresLoginReason,
+    collectsEmail,
     pageCount,
     pageHistory,
     hasBranching,

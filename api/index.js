@@ -8,20 +8,19 @@ import { submitSingleResponse, dispatchBatch } from '../src/dispatcher.js';
 import { GOOGLE_APPS_SCRIPT_CODE } from '../src/sheets-companion.js';
 import { auditFullDataset } from '../src/auditor.js';
 import { SAMPLE_MOCK_SCHEMA } from '../src/sample-schema.js';
+import { validateGoogleFormUrl } from '../src/url-guard.js';
 
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
 function parseBody(req) {
-  if (req.body) {
-    if (typeof req.body === 'string') {
-      try {
-        return JSON.parse(req.body);
-      } catch (e) {
-        return {};
-      }
+  if (typeof req.body === 'string') {
+    try {
+      return JSON.parse(req.body);
+    } catch {
+      throw new Error('JSON không hợp lệ');
     }
-    return req.body;
   }
+  if (req.body) return req.body;
   return new Promise((resolve, reject) => {
     let body = '';
     req.on('data', chunk => {
@@ -77,6 +76,11 @@ export default async function handler(req, res) {
       if (!body.url) {
         return sendJson(res, 400, { success: false, error: 'Thiếu tham số url biểu mẫu' });
       }
+      try {
+        validateGoogleFormUrl(body.url);
+      } catch (err) {
+        return sendJson(res, 400, { success: false, error: err.message });
+      }
       if (body.url.includes('MockFormSample2026')) {
         return sendJson(res, 200, { success: true, formMeta: SAMPLE_MOCK_SCHEMA });
       }
@@ -88,7 +92,8 @@ export default async function handler(req, res) {
     if (pathname.endsWith('/generate') && req.method === 'POST') {
       const body = await parseBody(req);
       const { questions = [], count = 10, config = {} } = body;
-      const result = generateBatchDataset(questions, count, config);
+      const safeCount = Math.min(5000, Math.max(1, parseInt(count, 10) || 10));
+      const result = generateBatchDataset(questions, safeCount, config);
       return sendJson(res, 200, { success: true, ...result });
     }
 
@@ -112,6 +117,11 @@ export default async function handler(req, res) {
     if (pathname.endsWith('/submit-single') && req.method === 'POST') {
       const body = await parseBody(req);
       const { formAction, payload, fbzx, pageHistory } = body;
+      try {
+        validateGoogleFormUrl(formAction);
+      } catch (err) {
+        return sendJson(res, 400, { success: false, error: err.message });
+      }
       if (formAction && formAction.includes('MockFormSample2026')) {
         return sendJson(res, 200, {
           success: true,
@@ -129,6 +139,11 @@ export default async function handler(req, res) {
     if (pathname.endsWith('/dispatch-batch') && req.method === 'POST') {
       const body = await parseBody(req);
       const { formAction, batch = [], fbzx, options = {}, pageHistory } = body;
+      try {
+        validateGoogleFormUrl(formAction);
+      } catch (err) {
+        return sendJson(res, 400, { success: false, error: err.message });
+      }
       if (formAction && formAction.includes('MockFormSample2026')) {
         const results = batch.map((_, idx) => ({
           index: idx + 1,
@@ -161,6 +176,7 @@ export default async function handler(req, res) {
       const csv = datasetToCsv(matrix);
       res.writeHead(200, {
         'Content-Type': 'text/csv; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
         'Content-Disposition': 'attachment; filename="formforge_dataset.csv"'
       });
       return res.end(csv);

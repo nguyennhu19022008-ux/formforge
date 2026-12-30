@@ -202,7 +202,6 @@ function renderSchemaResults(meta) {
 // ==========================================
 function autoGroupConstructs(isManual = false) {
   if (!state.formMeta) return;
-  state.constructs = {};
 
   const likertQuestions = state.formMeta.questions.filter(q => q.type === 'SCALE_LIKERT');
   if (likertQuestions.length === 0) {
@@ -211,6 +210,7 @@ function autoGroupConstructs(isManual = false) {
     }
     return;
   }
+  state.constructs = {};
 
   // Group grid Likert items by their matrix factor prefix: "Factor Name [Statement]"
   const nonGridQuestions = [];
@@ -246,6 +246,9 @@ function autoGroupConstructs(isManual = false) {
   });
 
   if (isManual) {
+    renderWeightsEditor(state.formMeta);
+    markDatasetDirty();
+    saveToStorage();
     alert(`Đã tự động gom nhóm ${likertQuestions.length} biến thang đo Likert theo tên bảng lưới hoặc nhân tố F1, F2, Y!`);
   }
 }
@@ -304,6 +307,15 @@ function renderWeightsEditor(meta) {
   const choiceQuestions = meta.questions.filter(q => ['RADIO', 'DROPDOWN', 'CHECKBOX', 'SCALE_LIKERT'].includes(q.type));
   const textQuestions = meta.questions.filter(q => ['SHORT_TEXT', 'PARAGRAPH', 'DATE', 'TIME'].includes(q.type));
 
+  const standardConstructs = [
+    ['F1', 'F1 - Nhân tố Độc lập 1'],
+    ['F2', 'F2 - Nhân tố Độc lập 2'],
+    ['F3', 'F3 - Nhân tố Độc lập 3'],
+    ['Y', 'Y - Nhân tố Phụ thuộc (Kết quả)']
+  ];
+  const standardKeys = new Set(standardConstructs.flat());
+  const constructNames = Object.keys(state.constructs);
+
   if (choiceQuestions.length === 0 && textQuestions.length === 0) {
     container.innerHTML = '<p style="color: var(--text-muted);">Biểu mẫu này không có câu hỏi nào cần cấu hình.</p>';
     return;
@@ -355,26 +367,28 @@ function renderWeightsEditor(meta) {
     // Construct Selector for Likert items
     let constructSelectorHtml = '';
     if (isLikert) {
-      const assignedConstruct = Object.keys(state.constructs).find(c => state.constructs[c].includes(q.entryId)) || '';
+      const assignedConstruct = constructNames.find(c => state.constructs[c].includes(q.entryId)) || '';
       const isReverse = state.reverseItems.includes(q.entryId);
-      const isStandardConstruct = /^(F[123]|Y)(?:\s*-|$)/.test(assignedConstruct);
+      const scores = q.options.map(opt => String(opt).trim()).map(opt => opt === '' ? NaN : Number(opt));
+      const reverseSum = scores.length > 0 && scores.every(Number.isFinite)
+        ? Math.max(...scores) + Math.min(...scores)
+        : q.options.length + 1;
 
       constructSelectorHtml = `
-        <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 0.75rem; background: var(--bg-subtle); padding: 0.5rem 0.85rem; border-radius: 4px;">
+        <div class="construct-bar">
           <label style="font-size: 0.8rem; font-weight: 700; color: var(--text-primary);">Gán vào Nhân tố:</label>
           <select class="text-input" style="padding: 0.3rem 0.6rem; font-size: 0.82rem; width: auto;" onchange="handleAssignConstruct('${q.entryId}', this.value)">
             <option value="">-- Mặc định (Chung) --</option>
-            <option value="F1" ${assignedConstruct.startsWith('F1') ? 'selected' : ''}>F1 - Nhân tố Độc lập 1</option>
-            <option value="F2" ${assignedConstruct.startsWith('F2') ? 'selected' : ''}>F2 - Nhân tố Độc lập 2</option>
-            <option value="F3" ${assignedConstruct.startsWith('F3') ? 'selected' : ''}>F3 - Nhân tố Độc lập 3</option>
-            <option value="Y" ${assignedConstruct.startsWith('Y') ? 'selected' : ''}>Y - Nhân tố Phụ thuộc</option>
-            ${assignedConstruct && !isStandardConstruct
-              ? `<option value="${escapeHtml(assignedConstruct)}" selected>${escapeHtml(assignedConstruct)}</option>`
-              : ''}
+            ${standardConstructs.map(([key, name]) =>
+              `<option value="${key}" ${assignedConstruct === key || assignedConstruct === name ? 'selected' : ''}>${name}</option>`
+            ).join('')}
+            ${constructNames.filter(name => !standardKeys.has(name)).map(name =>
+              `<option value="${escapeHtml(name)}" ${assignedConstruct === name ? 'selected' : ''}>${escapeHtml(name)}</option>`
+            ).join('')}
           </select>
           <label style="margin-left: auto; display: flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; cursor: pointer; color: var(--accent-rose); font-weight: 600;">
             <input type="checkbox" ${isReverse ? 'checked' : ''} onchange="handleToggleReverse('${q.entryId}', this.checked)" />
-            Đảo ngược điểm (6 - Score)
+            Đảo ngược điểm (${reverseSum} - Score)
           </label>
         </div>
       `;
@@ -663,7 +677,9 @@ async function handleGeneratePreview(silent = false) {
           mode,
           weights,
           constructs: state.constructs,
-          reverseItems: state.reverseItems
+          reverseItems: state.reverseItems,
+          sections: state.formMeta.sections || [],
+          collectsEmail: Boolean(state.formMeta.collectsEmail)
         }
       })
     });
@@ -771,6 +787,11 @@ async function handleStartDispatch() {
     return;
   }
 
+  if (state.formMeta.requiresLogin) {
+    const proceed = confirm('CẢNH BÁO: Biểu mẫu này yêu cầu đăng nhập Google. Các request gửi ẩn danh có thể bị Google từ chối (HTTP 401/403). Bạn có muốn tiếp tục kiểm thử không?');
+    if (!proceed) return;
+  }
+
   if (!state.dataset.batch || state.dataset.batch.length === 0 || (state.datasetDirty && !state.datasetFromCsv)) {
     const ok = await handleGeneratePreview(true);
     if (!ok || !state.dataset.batch || state.dataset.batch.length === 0) {
@@ -783,11 +804,6 @@ async function handleStartDispatch() {
   const percentText = document.getElementById('dispatch-percent-text');
   const progressFill = document.getElementById('dispatch-progress-fill');
   const liveBadge = document.getElementById('live-badge');
-
-  if (state.formMeta.requiresLogin) {
-    const proceed = confirm('CẢNH BÁO: Biểu mẫu này yêu cầu đăng nhập Google. Các request gửi ẩn danh có thể bị Google từ chối (HTTP 401/403). Bạn có muốn tiếp tục kiểm thử không?');
-    if (!proceed) return;
-  }
 
   state.isDispatching = true;
   startBtn.innerText = '⏹️ Dừng nộp phiếu';
@@ -936,11 +952,19 @@ function renderExportTable(matrix) {
   thead.innerHTML = `<tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr>`;
 
   tbody.innerHTML = '';
-  matrix.slice(0, 15).forEach(row => {
+  const previewRows = matrix.slice(0, 15);
+  previewRows.forEach(row => {
     const tr = document.createElement('tr');
     tr.innerHTML = headers.map(h => `<td style="font-size:0.85rem;">${escapeHtml(String(row[h] || ''))}</td>`).join('');
     tbody.appendChild(tr);
   });
+  tbody.insertAdjacentHTML('beforeend', `
+    <tr style="background: var(--bg-subtle);">
+      <td colspan="${headers.length}" style="text-align: center; font-size: 0.82rem; color: var(--text-muted); font-weight: 600;">
+        Đang xem trước ${previewRows.length} / ${matrix.length} bản ghi.
+        ${matrix.length > previewRows.length ? `Bấm "Tải file CSV" để xuất toàn bộ ${matrix.length} dòng.` : ''}
+      </td>
+    </tr>`);
 }
 
 async function handleExportCsv() {
@@ -1047,9 +1071,11 @@ function renderAuditReport(report) {
   const alphaRating = document.getElementById('audit-alpha-rating');
   if (report.overallAlpha && report.overallAlpha.alpha !== null) {
     alphaVal.innerText = report.overallAlpha.alpha;
+    alphaVal.style.color = report.overallAlpha.isAccepted ? 'var(--accent-emerald)' : 'var(--accent-rose)';
     alphaRating.innerHTML = `<span class="chip ${report.overallAlpha.isAccepted ? 'chip-success' : 'chip-danger'}">${report.overallAlpha.rating}</span>`;
   } else {
     alphaVal.innerText = 'N/A';
+    alphaVal.style.color = 'var(--text-muted)';
     alphaRating.innerText = 'Chưa đủ biến Likert';
   }
 
